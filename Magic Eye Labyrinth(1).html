@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Magic Eye Labyrinth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful 90s mall-poster wonder, a little spooky
+   IDEA: the "magic eye" poster rack: the whole screen is one living stereogram
+   PICTURE: the full-viewport canvas IS the game; panels float over it like poster labels
+   COLOUR and TYPE: deep ink #120a24 panels, confetti noise field, hot accent #ff4fa3, mint #4ff0c4; Fredoka + Nunito
+   LAYOUT: canvas edge to edge, thin HUD strip top, centred card for menus */
+:root{color-scheme:dark;--ink:#f6f1ff;--panel:rgba(18,10,36,.93);--acc:#ff4fa3;--mint:#4ff0c4;--dim:#b9aed6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#hud{position:fixed;left:0;right:0;top:0;display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;padding:8px 14px;background:linear-gradient(rgba(18,10,36,.85),rgba(18,10,36,0));font:600 15px Fredoka,sans-serif;pointer-events:none}
+#hud b{color:var(--mint);font-weight:700}
+#hud .r{margin-left:auto;color:var(--dim);font:500 13px Nunito,sans-serif}
+#flash{position:fixed;inset:0;opacity:0;pointer-events:none}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--panel);padding:8px 16px;border-radius:999px;font:600 15px Fredoka,sans-serif;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#ov{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.35)}
+#ov.hide{display:none}
+.card{background:var(--panel);border:2px solid rgba(255,255,255,.12);border-radius:22px;padding:clamp(20px,4vw,36px);max-width:660px;width:100%;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+h1{font:700 clamp(32px,6vw,50px)/1.05 Fredoka,sans-serif;margin:0 0 6px;text-wrap:balance}
+h1 span{color:var(--acc)}
+h2{font:700 20px Fredoka,sans-serif;margin:18px 0 6px;color:var(--mint)}
+p{margin:6px 0;color:var(--dim)}
+p strong{color:var(--ink)}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:15px;color:var(--dim)}
+.keys kbd{font:600 13px Fredoka,sans-serif;background:rgba(255,255,255,.1);border-radius:6px;padding:2px 7px;color:var(--ink);white-space:nowrap}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+button{font:700 18px Fredoka,sans-serif;min-height:48px;padding:0 24px;border-radius:999px;border:0;background:var(--acc);color:#fff;cursor:pointer}
+button.alt{background:rgba(255,255,255,.12)}
+button:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.big{font:700 clamp(40px,8vw,64px)/1 Fredoka,sans-serif;color:var(--mint);margin:8px 0}
+#gear{position:fixed;top:6px;right:8px;min-height:40px;padding:0 16px;font-size:15px}
+#ov.side{place-items:center end;background:linear-gradient(90deg,transparent 45%,rgba(0,0,0,.45))}
+#ov.side .card{max-width:520px;padding:14px 18px;border-radius:14px}
+#ov.side h1{font-size:30px;margin:0}.phead{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}.phead span{color:var(--dim);font-size:13px}.phead .row{margin:0}
+#ov.side .row{margin-top:8px}#ov.side .row button{min-height:40px;font-size:16px}
+.opts h3{font:700 14px Fredoka,sans-serif;color:var(--mint);margin:8px 0 0;padding-bottom:3px;border-bottom:1px solid rgba(255,255,255,.22)}
+.opt{display:grid;grid-template-columns:9.4em minmax(0,1fr);align-items:center;gap:10px;margin:0;padding:4px 0;min-height:0;border-bottom:1px solid rgba(255,255,255,.08)}.opt .ol{color:var(--ink);font:600 14px Nunito,sans-serif}.opt .ol b{color:var(--mint);font-size:12px;margin-left:3px}
+.seg{display:flex;flex-wrap:wrap;gap:0 2px}.seg button{font:600 13.5px Nunito,sans-serif;min-height:0;line-height:1.35;padding:0 6px;background:none;border-radius:0;color:var(--dim)}
+.seg button:hover{color:var(--ink)}
+.seg button.on{color:var(--acc);font-weight:800;text-decoration:underline;text-underline-offset:3px}.note{font-size:13px;margin:6px 0 0}
+input[type=range]{width:100%;accent-color:#ff4fa3;height:14px;margin:0;display:block}
+details.how{margin:8px 0;color:var(--dim)}details.how summary{cursor:pointer;color:var(--mint);font:700 15px Fredoka,sans-serif;min-height:28px}
+@media(max-width:600px){#hud .r{display:none}#ov.side{place-items:end center;background:none}#ov.side .card{max-height:60vh}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="flash"></div>
+<div id="hud"><span>Level <b id="hLvl">1</b></span><span>Orbs <b id="hOrb">0/0</b></span><span><b id="hTime">0:00</b></span></div>
+<button id="gear" class="alt" hidden>Options · Esc</button>
+<div id="toast"></div>
+<div id="ov"><div class="card" id="card"></div></div>
+
+<script>
+{
+const DEBUG=location.hash==='#debug';
+const cvs=document.getElementById('c'),$=id=>document.getElementById(id);
+const gl=cvs.getContext('webgl2',{antialias:false,depth:false,preserveDrawingBuffer:DEBUG});
+const okExt=gl&&gl.getExtension('EXT_color_buffer_float');
+const FADES=[['off',1,1],['soft',.65,.5],['gentle',.4,.15],['harsh',.12,0],['only the two your eyes use',0,0]];
+const S={guides:1,near:.42,far:.12,fov:95,curve:0,reach:2,motion:0,pan:true,fade:1,fold:true,lines:1,dot:4,pal:0,anim:false,cross:false,mode:0,mute:false,depth:.54};
+try{Object.assign(S,JSON.parse(localStorage.getItem('mel17')||'{}'));S.mode=0}catch(e){}
+const save=()=>{try{localStorage.setItem('mel17',JSON.stringify(S))}catch(e){}};
+const ROUNDS=2; // second round gives free strips their background's tint
+let K_DEPTH=.5; // eye cameras sit this far behind the player; the player's plane is the near clip plane
+const PLAYER_R=.36; // collision radius. K is chosen per screen so the near plane's half-width stays inside it,
+                    // so neither eye's view ever starts inside a wall
+
+// ================= shaders =================
+const VS=`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+const HEAD=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;out vec4 o;`;
+
+// Shared scene geometry: exact ray tracing from either eye through any (fractional) screen position.
+const GEO=`uniform vec2 uRes,uPos,uRight;uniform vec3 uF3,uU3;uniform float uFp,uTime,uK,uH,uE,uEyeZ;uniform int uSg;
+uniform sampler2D uMap;uniform ivec2 uMS;
+uniform vec4 uOrb[32];uniform int uNOrb,uNCollect;
+// height field: each cell is a block of height h (0 = open ground). Stored as h*16 in an 8-bit texture.
+bool inMap(ivec2 c){return c.x>=0&&c.y>=0&&c.x<uMS.x&&c.y<uMS.y;}
+float hAt(ivec2 c){return inMap(c)?texelFetch(uMap,c,0).r*255./16.:0.;}
+float hsh(vec2 v){return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453);}
+float sph(vec3 O,vec3 D,vec3 C,float r){vec3 oc=O-C;float a=dot(D,D),b=dot(oc,D),c=dot(oc,oc)-r*r,h=b*b-a*c;if(h<0.)return 1e4;float t=(-b-sqrt(h))/a;return t>uK?t:1e4;}
+vec3 skyCol(vec3 V){return mix(vec3(.55,.42,.7),vec3(.12,.16,.42),smoothstep(-.05,.6,V.z));}
+const float SKY=1000.;
+// trace returns forward depth T, plus dE: world distance from the hit point to the nearest real edge of the surface
+// it hit (block corners, block tops meeting lower ground, an orb's or planet's outline, a ring's rim). Sky: T=SKY.
+float trace(vec3 O,vec3 D,out float dE,out vec3 col){
+  vec3 V=normalize(D);dE=1e3;float t=SKY;col=skyCol(V);
+  vec3 S0=O+uK*D; // start on the near plane so anything behind the player is clipped away
+  ivec2 m=ivec2(floor(S0.xy));vec2 dd=abs(1./D.xy);ivec2 st;vec2 sd;
+  if(D.x<0.){st.x=-1;sd.x=(S0.x-float(m.x))*dd.x;}else{st.x=1;sd.x=(float(m.x)+1.-S0.x)*dd.x;}
+  if(D.y<0.){st.y=-1;sd.y=(S0.y-float(m.y))*dd.y;}else{st.y=1;sd.y=(float(m.y)+1.-S0.y)*dd.y;}
+  float tin=uK;int side=-1;
+  if(S0.z<hAt(m)){t=uK;col=vec3(.5,.35,.3);}
+  else for(int i=0;i<200;i++){
+    float tout=uK+min(sd.x,sd.y),h=hAt(m);
+    if(!inMap(m)){if(D.z<0.){t=-O.z/D.z;vec2 q=floor((O.xy+t*D.xy)*.5);col=mod(q.x+q.y,2.)<.5?vec3(.62,.58,.5):vec3(.5,.47,.42);}break;}
+    if(h>0.){
+      float zin=O.z+tin*D.z;
+      if(side>=0&&zin<=h){ // entered this block through a side face, below its top
+        t=tin;ivec2 n=side==0?ivec2(-st.x,0):ivec2(0,-st.y),ta=side==0?ivec2(0,1):ivec2(1,0);
+        float f=fract(side==0?O.y+t*D.y:O.x+t*D.x),hf=hAt(m+n);
+        // the face spans [hf,h]; it continues smoothly into a neighbour along the face only if that face spans the same
+        bool cLo=hAt(m-ta)==h&&hAt(m-ta+n)==hf,cHi=hAt(m+ta)==h&&hAt(m+ta+n)==hf;
+        dE=min(min(cLo?1e3:f,cHi?1e3:1.-f),min(h-zin,zin-hf));
+        col=mix(vec3(.85,.42,.32),vec3(.95,.72,.4),hsh(vec2(m)))*(side==0?1.:.82)*(.5+.5*abs(dot(vec3(n,0),V)))*(.7+.3*clamp(zin/max(h,.01),0.,1.));
+        break;}
+      if(D.z<0.){float tt=(h-O.z)/D.z;if(tt>=tin&&tt<=tout){ // block top
+        t=tt;vec2 q=fract(O.xy+t*D.xy);
+        dE=min(min(hAt(m-ivec2(1,0))!=h?q.x:1e3,hAt(m+ivec2(1,0))!=h?1.-q.x:1e3),min(hAt(m-ivec2(0,1))!=h?q.y:1e3,hAt(m+ivec2(0,1))!=h?1.-q.y:1e3));
+        col=mix(vec3(1.,.8,.55),vec3(1.,.9,.7),hsh(vec2(m)+3.));break;}}}
+    else if(D.z<0.){float tf=-O.z/D.z;if(tf>=tin&&tf<=tout){t=tf;vec2 q=floor((O.xy+t*D.xy)*.5);
+      col=mod(q.x+q.y,2.)<.5?vec3(.62,.58,.5):vec3(.5,.47,.42);break;}}
+    if(sd.x<sd.y){tin=uK+sd.x;sd.x+=dd.x;m.x+=st.x;side=0;}else{tin=uK+sd.y;sd.y+=dd.y;m.y+=st.y;side=1;}
+  }
+  for(int i=0;i<32;i++){if(i>=uNOrb)break;vec4 b=uOrb[i];vec3 C=b.xyz;bool orb=i<uNCollect;
+    float ts=sph(O,D,C,b.w);if(ts<t){t=ts;dE=b.w-length(cross(C-O,D))/length(D);vec3 nn=normalize(O+t*D-C);
+      col=(orb?vec3(.35,1.,.85):mix(vec3(.95,.55,.3),vec3(.5,.6,1.),hsh(vec2(float(i)))))*(.3+.7*max(0.,-dot(nn,V)));}
+    float a=orb?uTime*1.3+float(i):.4+float(i)*1.7;vec3 n=normalize(vec3(cos(a)*.7,sin(a)*.7,1.));float dn=dot(D,n);
+    if(abs(dn)>1e-4){float tr=dot(C-O,n)/dn;float q=length(O+tr*D-C);
+      if(tr>uK&&q>b.w*1.45&&q<b.w*1.9&&tr<t){t=tr;dE=min(q-b.w*1.45,b.w*1.9-q);col=orb?vec3(1.,.4,.75):vec3(.95,.85,.6);}}}
+  if(t<SKY)col=mix(col,skyCol(V),clamp((t-uK)/40.,0.,.6)); // aerial haze
+  return t;
+}
+uniform float uH2,uC2,uRng,uKd,uKn,uFarP,uNearP;uniform int uCurve;
+float nearF(float T){ // 1 = strongest depth, 0 = far plane
+  if(uCurve==0)return 2./max(T,1e-3); // true shapes: exactly 1/distance, so flat surfaces stay flat all the way in
+  return uKd/(max(T,uKn)-uKn+uKd);} // stretched: more depth far away, but surfaces bend
+float smin2(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sepAt(float T){return uH2-float(uSg)*smin2(uRng*nearF(T)-uFarP,uNearP,.04*uH2);} // dots - pop; pop = scale*nearness - far, softly capped at near
+// eye: -1 = eye A (uses the left pixel of each pair), +1 = eye B. q in pixel-centre screen coordinates.
+// forward uF3 and up uU3 include the camera's pitch; right stays horizontal, so the eyes stay level.
+float tEye(float eye,vec2 q,out float dE){vec3 rt=vec3(uRight,0),base=vec3(uPos,uEyeZ)-uF3*uK;
+  vec3 O=base+rt*uE*float(uSg)*eye,D=uF3+rt*((q.x-uRes.x*.5-eye*uH)/uFp)+uU3*((q.y-uRes.y*.5)/uFp),c;return trace(O,D,dE,c);}
+`;
+// Pass 1: two real eye cameras. Both sit a distance uK behind the player (near plane = the player's plane),
+// offset sideways by -/+uE, with off-axis projections that share the screen as their image plane.
+// Output: R = distance seen by eye A (the eye that uses the left pixel of each pair), G = distance seen by eye B.
+// Every ray direction has forward component 1, so distances are forward depths T, equal for both eyes at a point.
+const FS_DEPTH=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+layout(location=0) out vec4 o;layout(location=1) out vec4 o2; // o2 = ordinary shaded colour of what eye B sees
+${GEO}
+void main(){
+  vec2 fc=gl_FragCoord.xy;float sx=fc.x-uRes.x*.5,vy=(fc.y-uRes.y*.5)/uFp,sg=float(uSg);
+  vec3 rt=vec3(uRight,0),base=vec3(uPos,uEyeZ)-uF3*uK;
+  vec3 OA=base-rt*uE*sg,OB=base+rt*uE*sg;
+  vec3 DA=uF3+rt*((sx+uH)/uFp)+uU3*vy,DB=uF3+rt*((sx-uH)/uFp)+uU3*vy;
+  float dB;vec3 cB;float TB=trace(OB,DB,dB,cB),TA=TB;o2=vec4(cB,1); // one camera: a single depth map drives everything
+  o=vec4(TA,TB,min(dB,9.),0); // b = exact world distance from eye B's hit to the nearest real edge
+}`;
+
+// Shared: separation for a point at forward depth T. Falls out of the camera geometry: xB - xA = 2h - sg*2F'e/T.
+const SEP=`float nearF(float T){ // 1 = strongest depth, 0 = far plane
+  if(uCurve==0)return 2./max(T,1e-3); // true shapes: exactly 1/distance, so flat surfaces stay flat all the way in
+  return uKd/(max(T,uKn)-uKn+uKd);} // stretched: more depth far away, but surfaces bend
+float smin2(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sepAt(float T){return uH2-uSg*smin2(uRng*nearF(T)-uFarP,uNearP,.04*uH2);}
+float hash(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}`;
+// Pass 1b: who can see what, under the depth curve (Thimbleby-style hidden-surface test on the depth maps).
+// r: the point eye B sees at x, paired with x - s on the left: hidden if some nearer point between them also pairs
+//    with that same left pixel (the left eye would see that one instead).
+// g: the point eye A sees at x, paired with x + s on the right: the mirror test.
+const FS_VIS=HEAD+`
+uniform sampler2D uDep;uniform float uH2,uSg,uRng,uKd,uKn,uC0,uFarP,uNearP;uniform int uCurve;
+float nearF(float T){ // 1 = strongest depth, 0 = far plane
+  if(uCurve==0)return 2./max(T,1e-3); // true shapes: exactly 1/distance, so flat surfaces stay flat all the way in
+  return uKd/(max(T,uKn)-uKn+uKd);} // stretched: more depth far away, but surfaces bend
+float smin2(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sepAt(float T){return uH2-uSg*smin2(uRng*nearF(T)-uFarP,uNearP,.04*uH2);}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);int W=textureSize(uDep,0).x;vec2 d=texelFetch(uDep,p,0).rg;float x=gl_FragCoord.x;
+  float sMin=min(uH2+uSg*uFarP,uH2-uSg*uNearP),sB=sepAt(d.g),xa=x-sB,sA=sepAt(d.r),xb=x+sA;bool hB=false,hA=false;
+  // a blocker q must itself pair with xa, so it lies within [xa+sMin, x); scan, looking for its pairing to cross xa
+  float gPrev=1e9;
+  for(int j=1;j<512;j+=1){float q=x-float(j);if(q<xa+sMin-1.||q<0.)break;float Tq=texelFetch(uDep,ivec2(int(q),p.y),0).g,g=q-sepAt(Tq)-xa;
+    if(Tq<d.g*.985-.01&&(abs(g)<.75||g*gPrev<0.)){hB=true;break;}gPrev=g;}
+  // b: left of the split, the partner on the right: among all points r that pair back here (r - sep(r) = x), the
+  // nearest one, since that is what the eye actually sees through this pixel. -1 if none.
+  float rr=-1.;
+  {float sLo=min(uH2+uSg*uFarP,uH2-uSg*uNearP),sHi=max(uH2+uSg*uFarP,uH2-uSg*uNearP),bestT=1e9,gp=1e9,rp=0.;
+    for(int j=0;j<1024;j++){float r=x+sLo-1.+float(j);if(r>x+sHi+1.||r>=float(W))break;float Tr=texelFetch(uDep,ivec2(int(r),p.y),0).g,g=r-sepAt(Tr)-x;
+      if(gp<1e8&&(g==0.||g*gp<0.)&&abs(g-gp)<1.5&&Tr<bestT){bestT=Tr;rr=rp-gp*(r-rp)/(g-gp);}gp=g;rp=r;}} // real crossings only, not jumps at depth edges
+  o=vec4(xa>=0.&&!hB?1.:0.,xb<float(W)&&!hA?1.:0.,rr,1);}`;
+// Pass 2: links, seeded from a strip in the middle of the screen so distortion spreads evenly to both sides.
+// Right of the split, pixel x is eye B's view of point P and pairs with x - sep(T) in eye A's view. Left of it,
+// pixel x is eye A's view and pairs with x + sep(T) in eye B's view. Either way, if the other eye's depth there says
+// something nearer blocks the view (shadow-map test), only one eye sees P and the pixel is left free.
+// State texel: r=1 resolved with phase (g,b)=(cos,sin); r=0 unresolved, a = position (pixel-centre coords) to copy from.
+const HEAD2=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;layout(location=0) out vec4 o;layout(location=1) out vec4 o2;`; // o2: second pattern position (cos,sin) and blend weight
+const FS_LINK=HEAD2+`
+uniform sampler2D uDep,uPrev,uVis;uniform float uH2,uC2,uSg,uSFar,uC0,uRng,uKd,uKn,uFarP,uNearP;uniform int uRefine,uCurve;uniform vec2 uRes;
+${SEP}
+float partner(int i,int y,out bool vis,out float s){float xi=float(i)+.5;vec2 d=texelFetch(uDep,ivec2(i,y),0).rg;
+  if(xi>=uC0){s=sepAt(d.g);vis=texelFetch(uVis,ivec2(i,y),0).r>.5;return xi-s;}
+  // left of the split: find the pixel r whose left partner is this one (r - sep(r) = xi), by fixed-point iteration
+  float r=texelFetch(uVis,ivec2(i,y),0).b; // precomputed: the nearest point that pairs back to this pixel
+  s=r-xi;vis=r>=0.&&r<uRes.x;return r;}
+bool isBase(int i,int y){float xi=float(i)+.5;return xi>=uC0&&xi-sepAt(texelFetch(uDep,ivec2(i,y),0).g)<uC0;}
+bool freeAt(int i,int y){if(isBase(i,y))return false;bool v;float s;partner(i,y,v,s);return !v;}
+float ph(int i,int y){vec4 c=texelFetch(uPrev,ivec2(i,y),0);return atan(c.b,c.g)/6.2831853;}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);float x=gl_FragCoord.x;o2=vec4(0);
+  if(isBase(p.x,p.y)){ // seed strip at the split. Its pattern depends only on screen position, repeating at the
+    // spacing of the farthest depth (sky), so something near passing through the middle no longer reseeds the whole
+    // screen; it only leaves a faint seam at the strip's edge while it's there.
+    float S0=sepAt(1e4),uA=(x-uC0)/S0,xb=uC0+S0;
+    float gp=-1.,xp=uC0; // find exactly (sub-pixel) where copying begins: g(x) = x - sep(x) - C0 crosses zero
+    for(int k=0;k<2048;k++){int i=int(ceil(uC0-.5))+k;if(i>=int(uRes.x))break;float xi=float(i)+.5;
+      float g=xi-sepAt(texelFetch(uDep,ivec2(i,p.y),0).g)-uC0;
+      if(xi>=uC0&&g>=0.){xb=gp<0.&&xi-xp<1.5?xp+(xi-xp)*(-gp)/(g-gp):xi;break;}gp=g;xp=xi;}
+    // colour blend, no squish: A continues the strip's own pattern; B is the pattern copying produces right after the
+    // strip (x - xb)/S0, extended backwards. Both run at natural spacing; the colour crossfades A -> B over the last 30%.
+    float wd=xb-uC0,w=smoothstep(.7*wd,wd,x-uC0),uB=(x-xb)/S0;
+    if(w>.5){float t=uA;uA=uB;uB=t;w=1.-w;} // past halfway, B becomes the main position, so the strip's end lines up with what follows
+    o=vec4(1,cos(6.2831853*uA),sin(6.2831853*uA),0);o2=vec4(cos(6.2831853*uB),sin(6.2831853*uB),w,0);return;}
+  bool vis;float s,q=partner(p.x,p.y,vis,s);
+  if(vis){o=vec4(0,0,0,q);return;}
+  // only one eye sees this point: any colour is valid. Blend smoothly from the left neighbour to the right one
+  // (taken from the previous round's solution) so the free stretch leaves no seam.
+  // only one eye sees this point, so any colour is valid. Classic random-dot practice: give it fresh noise that does
+  // not repeat at any spacing (its own coordinate in a separate, non-periodic noise field, carried through copies).
+  // Continuing a neighbour's periodic pattern instead would plant a false repeat, i.e. a false depth, here.
+  // Its noise comes from the non-repeating field (coordinate in a). Its pattern position (g,b) is used only for the
+  // scene tint: on the second round it takes the position the background beside it would have here, so the strip's
+  // colour cast matches the background it shows.
+  float u=x/uSFar;
+  if(uRefine==1){int L=p.x-1,R=p.x+1;
+    for(int k=0;k<200;k++){if(L<0||!freeAt(L,p.y))break;L--;}
+    for(int k=0;k<200;k++){if(R>=int(uRes.x)||!freeAt(R,p.y))break;R++;}
+    bool okL=L>=0,okR=R<int(uRes.x);float TL=okL?texelFetch(uDep,ivec2(L,p.y),0).g:0.,TR=okR?texelFetch(uDep,ivec2(R,p.y),0).g:0.;
+    if(okR&&(!okL||TR>=TL))u=ph(R,p.y)-float(R-p.x)/sepAt(TR);else if(okL)u=ph(L,p.y)+float(p.x-L)/sepAt(TL);}
+  float a=6.2831853*u;o=vec4(1,cos(a),sin(a),8192.+x);
+}`;
+// Pass 3 (repeated ~log2 times): pointer doubling. An unresolved pixel adopts its target's pointer, so the jump
+// length doubles each pass; once the target is resolved it takes the phase there, interpolated between the two
+// nearest texels for sub-pixel accuracy. Phases are stored as (cos,sin) so interpolation never tears at the wrap.
+const FS_JUMP=HEAD2+`
+uniform sampler2D uSrc,uSrc2;uniform int uLast;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uSrc,p,0),c2=texelFetch(uSrc2,p,0);
+  if(c.r>.5){o=c;o2=c2;return;}
+  float q=c.a;int y=int(q);
+  if(y==p.x){for(int k=1;k<6;k++){for(int sd=-1;sd<=1;sd+=2){ivec2 nb=ivec2(p.x+sd*k,p.y);vec4 e=texelFetch(uSrc,nb,0);
+    if(e.r>.5){o=e;o2=texelFetch(uSrc2,nb,0);return;}}}o=c;o2=c2;return;} /* self-pointer: take the nearest settled neighbour */
+  vec4 d=texelFetch(uSrc,ivec2(y,p.y),0),d2=texelFetch(uSrc2,ivec2(y,p.y),0);
+  if(d.r>.5){float qq=q-.5;int i0=int(floor(qq));float f=qq-float(i0);ivec2 ia=ivec2(max(i0,0),p.y),ib=ivec2(i0+1,p.y);
+    vec4 a=texelFetch(uSrc,ia,0),b=texelFetch(uSrc,ib,0),a2=texelFetch(uSrc2,ia,0),b2=texelFetch(uSrc2,ib,0);
+    if(a.r>.5&&b.r>.5){bool sm=dot(a.gb,b.gb)>.5&&(a.a>.5)==(b.a>.5)&&abs(a.a-b.a)<2.; /* same kind, continuous: blend */
+      bool sm2=(a2.z<1e-3&&b2.z<1e-3)||dot(a2.xy,b2.xy)>.5;
+      // neighbours either side of the halfway swap: unswap one, blend, then re-normalise so the main position dominates
+      bool sw=!sm&&a.a<.5&&b.a<.5&&a2.z>1e-3&&b2.z>1e-3&&dot(a.gb,b2.xy)>.5&&dot(a2.xy,b.gb)>.5;
+      if(sw){vec2 A=mix(a.gb,b2.xy,f),B=mix(a2.xy,b.gb,f);float w=mix(a2.z,1.-b2.z,f);
+        if(w>.5){vec2 t=A;A=B;B=t;w=1.-w;}o=vec4(1,A,0);o2=vec4(B,w,0);}
+      else if(sm){o=vec4(1,mix(a.gb,b.gb,f),mix(a.a,b.a,f));o2=sm2?vec4(mix(a2.xy,b2.xy,f),mix(a2.z,b2.z,f),0):(f<.5?a2:b2);}
+      else{o=f<.5?a:b;o2=f<.5?a2:b2;}}
+    else if(uLast==1){o=vec4(1,d.gb,0);o2=d2;}else{o=c;o2=c2;}} /* wait a pass for both neighbours */
+  else{o=vec4(0,0,0,d.a+(q-(float(y)+.5)));o2=vec4(0);}
+}`;
+
+// Scene colours, folded: every pixel adds its shaded colour at (its phase, its row); dividing by the count gives the
+// average colour of everything in that row that shares this phase. Indexed only by (phase,row), so the 3D stays exact.
+const VS_FOLD=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D uS,uU;uniform int uW;uniform float uH;out vec3 vC;
+void main(){int id=gl_VertexID;ivec2 p=ivec2(id%uW,id/uW);vec4 c=texelFetch(uU,p,0);
+  if(c.r<.5){gl_Position=vec4(2,2,2,1);gl_PointSize=1.;return;}
+  vC=texelFetch(uS,p,0).rgb;float u=fract(atan(c.b,c.g)/6.2831853);
+  gl_Position=vec4(u*2.-1.,(float(p.y)+.5)/uH*2.-1.,0,1);gl_PointSize=1.;}`;
+const FS_FOLD=HEAD+`in vec3 vC;void main(){o=vec4(vC,1);}`;
+// ---------------- Analytic line art ----------------
+// Every copy of a line is fixed by exact geometry. A point at screen x pairs with x - sep(T) on its left, where T is
+// the depth eye B's ray hits at x, and with x + sep(T') on its right, where T' is what eye A's ray hits at x. Each
+// step is one exact ray trace at a fractional position, so copies are computed, not read off the pixel grid.
+// Steep edges are sampled where they cross each pixel row, shallow ones where they cross each column; each sample is
+// solved exactly, chained left and right, and consecutive samples are joined into polylines (vector paths).
+
+// L1: candidates (seed only): pixel nearest an edge across the line, for steep (r) and shallow (g) edges
+const FS_FLAG=HEAD+`
+uniform sampler2D uDep;uniform float uFp;
+void main(){ivec2 p=ivec2(gl_FragCoord.xy),R=textureSize(uDep,0);o=vec4(0);
+  if(p.x<1||p.y<1||p.x>=R.x-1||p.y>=R.y-1)return;
+  vec4 e=texelFetch(uDep,p,0);float d=e.b;
+  float l=texelFetch(uDep,p-ivec2(1,0),0).b,r=texelFetch(uDep,p+ivec2(1,0),0).b,dn=texelFetch(uDep,p-ivec2(0,1),0).b,up=texelFetch(uDep,p+ivec2(0,1),0).b;
+  // slope of the distance on the edge's own side (the gentler side: across a silhouette the other side is a different
+  // surface). A pixel is a candidate if the edge lies within about a pixel of it, measured with that slope.
+  float gx=max(min(abs(r-d),abs(d-l)),1e-5),gy=max(min(abs(up-d),abs(d-dn)),1e-5);
+  bool hz=gy>2.*gx; // line runs mostly horizontally on screen: sample it per column instead
+  if(!hz&&d<1.2*gx&&d<=l&&d<r)o.r=1.;
+  if(hz&&d<1.2*gy&&d<=dn&&d<up)o.g=1.;}`;
+// L2: one fragment per (slot j, row or column): take the j-th candidate on that line and solve its exact position
+// by minimising eye B's exact distance-to-edge along the line (ternary search with real ray traces).
+const FS_REFINE=HEAD+`
+uniform sampler2D uFlag;uniform int uDir;
+${GEO}
+float dAt(vec2 q){float d;tEye(1.,q,d);return d;}
+void main(){int j=int(gl_FragCoord.x),ln=int(gl_FragCoord.y);ivec2 R=textureSize(uFlag,0);int L=uDir==0?R.x:R.y;
+  o=vec4(0);int cnt=0,at=-1;
+  for(int i=0;i<4096;i++){if(i>=L)break;vec2 f=texelFetch(uFlag,uDir==0?ivec2(i,ln):ivec2(ln,i),0).rg;
+    if((uDir==0?f.r:f.g)>.5){if(cnt==j){at=i;break;}cnt++;}}
+  if(at<0)return;
+  float lo=float(at)-1.,hi=float(at)+2.,c=float(ln)+.5;
+  for(int k=0;k<26;k++){float m1=lo+(hi-lo)/3.,m2=hi-(hi-lo)/3.;
+    if(dAt(uDir==0?vec2(m1,c):vec2(c,m1))<dAt(uDir==0?vec2(m2,c):vec2(c,m2)))hi=m2;else lo=m1;}
+  float e=(lo+hi)*.5;o=uDir==0?vec4(e,c,1,0):vec4(c,e,1,0);}`;
+// L3: chain one side (uSide -1 left, +1 right) from the exact sample: up to 16 exact copies, stopping where the
+// other eye can't see the point (the pairing genuinely ends there).
+const FS_COPIES=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+layout(location=0) out vec4 o0;layout(location=1) out vec4 o1;layout(location=2) out vec4 o2;layout(location=3) out vec4 o3;
+uniform sampler2D uRef,uVis;uniform float uSide;
+${GEO}
+void main(){vec4 r=texelFetch(uRef,ivec2(gl_FragCoord.xy),0);float v[16];for(int i=0;i<16;i++)v[i]=-1.;
+  if(r.z>.5){float x=r.x,y=r.y,d;
+    for(int k=0;k<16;k++){float xn;
+      if(uSide<0.){ // left partner: exact
+        float T=k==0?min(tEye(1.,vec2(x-.01,y),d),tEye(1.,vec2(x+.01,y),d)):tEye(1.,vec2(x,y),d); // nearer side at the edge
+        if(texelFetch(uVis,ivec2(int(x),int(y)),0).r<.5)break; // pairing ends where the left eye can't see this point
+        xn=x-sepAt(T);
+      }else{ // right partner: the point r with r - sep(T(r)) = x, solved with exact traces
+        float r=x+sepAt(tEye(1.,vec2(x+.01,y),d));for(int j=0;j<8;j++)r=x+sepAt(tEye(1.,vec2(r,y),d));
+        if(abs(r-sepAt(tEye(1.,vec2(r,y),d))-x)>.05||r>=uRes.x)break;
+        if(texelFetch(uVis,ivec2(int(r),int(y)),0).r<.5)break;
+        xn=r;}
+      if(xn<0.||xn>=uRes.x)break;
+      v[k]=xn;x=xn;}}
+  o0=vec4(v[0],v[1],v[2],v[3]);o1=vec4(v[4],v[5],v[6],v[7]);o2=vec4(v[8],v[9],v[10],v[11]);o3=vec4(v[12],v[13],v[14],v[15]);}`;
+// L4: scatter every exact point (instance k = -16..16) into a screen-sized lookup: (x, y, tag, identity)
+const VS_SCAT=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D uRef,uL0,uL1,uL2,uL3,uR0,uR1,uR2,uR3;uniform int uNS;uniform float uTag;uniform vec2 uRes;out vec4 vD;
+float pick(vec4 a,int c){return c==0?a.x:c==1?a.y:c==2?a.z:a.w;}
+void main(){int id=gl_VertexID;ivec2 q=ivec2(id%uNS,id/uNS);vec4 r=texelFetch(uRef,q,0);int k=gl_InstanceID-16;
+  gl_PointSize=1.;gl_Position=vec4(2,2,2,1);if(r.z<.5)return;
+  float x=r.x;if(k!=0){int a=abs(k)-1,t=a/4,c=a%4;vec4 w;
+    if(k<0)w=t==0?texelFetch(uL0,q,0):t==1?texelFetch(uL1,q,0):t==2?texelFetch(uL2,q,0):texelFetch(uL3,q,0);
+    else w=t==0?texelFetch(uR0,q,0):t==1?texelFetch(uR1,q,0):t==2?texelFetch(uR2,q,0):texelFetch(uR3,q,0);
+    x=pick(w,c);if(x<0.)return;}
+  vD=vec4(x,r.y,uTag+float(k),uTag>40.?r.y:r.x); // identity: the original sample position along the edge
+  // when two points land in one pixel, the depth test keeps the more important one: the two copies the eyes use first
+  float pri=k==0?0.:k==-1?.05:.1+float(abs(k))*.04;
+  gl_Position=vec4((floor(x)+.5)/uRes.x*2.-1.,(floor(r.y)+.5)/uRes.y*2.-1.,pri*2.-1.,1);}`;
+const FS_SCAT=HEAD+`in vec4 vD;void main(){o=vD;}`;
+
+// Pass 4: turn phase into colour from the dot pattern, plus the folded line art. Both depend only on (phase,row).
+const FS_COLOR=HEAD+`
+uniform sampler2D uU,uU2,uPal,uL,uF,uX;uniform float uDp,uLines,uLW,uFold,uFade1,uFade2,uPan,uPanY,uPanX,uW;uniform int uN,uCW;uniform uint uSeed;
+// pattern: random palette colours on a grid of blob-sized cells, Catmull-Rom smoothed. Periodic in phase (uCW cells
+// per repeat); a new uSeed gives a genuinely new pattern.
+uint ih(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.x;}
+vec3 palC(int i,int cy,uint layer){return texelFetch(uPal,ivec2(int(ih(uvec3(uint(i),uint(cy+65536),uSeed+layer*7919u))&255u),0),0).rgb;}
+// each cell drifts through a sequence of random colours as uW advances (uW grows with distance walked). Every cell has
+// its own offset along that sequence, so cells change at different moments and overall contrast stays steady.
+vec3 cell(int cx,int cy){int i=cx>=1000000?cx:((cx%uCW)+uCW)%uCW; // free-noise cells are not wrapped
+  float w=uW+float(ih(uvec3(uint(i),uint(cy+65536),uSeed^2654435769u))&1023u)/1024.,k=floor(w),f=w-k;f=f*f*(3.-2.*f);
+  return mix(palC(i,cy,uint(int(k))),palC(i,cy,uint(int(k)+1)),f);}
+vec4 crw(float t){float t2=t*t,t3=t2*t;return vec4(-.5*t3+t2-.5*t,1.5*t3-2.5*t2+1.,-1.5*t3+2.*t2+.5*t,.5*t3-.5*t2);}
+vec3 pattern(float u,float y){float gx=u*float(uCW),gy=y/uDp;int ix=int(floor(gx)),iy=int(floor(gy));
+  vec4 wx=crw(gx-floor(gx)),wy=crw(gy-floor(gy));vec3 c=vec3(0);
+  for(int j=0;j<4;j++){vec3 r=vec3(0);for(int i=0;i<4;i++)r+=cell(ix+i-1,iy+j-1)*wx[i];c+=r*wy[j];}
+  return clamp(c,0.,1.);}
+float hash(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uU,p,0);ivec2 ps=p;
+  if(c.r<.5)for(int k=1;k<8;k++){ivec2 l=p-ivec2(k,0),r=p+ivec2(k,0);vec4 cl=texelFetch(uU,l,0),cr=texelFetch(uU,r,0);
+    if(cl.r>.5){c=cl;ps=l;break;}if(cr.r>.5){c=cr;ps=r;break;}}
+  float u=c.r>.5?fract(atan(c.b,c.g)/6.2831853):hash(gl_FragCoord.xy);
+  vec3 col;
+  if(c.r>.5&&c.a>.5){ // fresh, non-repeating noise for pixels only one eye sees (and their copies)
+    float gx=(c.a-8192.+uPanX)/uDp+1000000.,gy=(gl_FragCoord.y+uPanY)/uDp; /* slides with turning like the rest */int ix=int(floor(gx)),iy=int(floor(gy));
+    vec4 wx=crw(gx-floor(gx)),wy=crw(gy-floor(gy));col=vec3(0);
+    for(int j=0;j<4;j++){vec3 r=vec3(0);for(int i=0;i<4;i++)r+=cell(ix+i-1,iy+j-1)*wx[i];col+=r*wy[j];}col=clamp(col,0.,1.);}
+  else{col=pattern(fract(u+uPan),gl_FragCoord.y+uPanY); // the noise slides with the view as you turn and look up or down
+    vec4 c2=texelFetch(uU2,ps,0);
+    if(c2.z>1e-3){float w=c2.z;vec3 cB=pattern(fract(atan(c2.y,c2.x)/6.2831853+uPan),gl_FragCoord.y+uPanY);
+      // averaging two unrelated patterns lowers contrast; scale it back so the blend doesn't read as a dull band
+      col=clamp(.5+(mix(col,cB,w)-.5)/sqrt((1.-w)*(1.-w)+w*w),0.,1.);}}
+  if(uFold>0.){vec4 f=vec4(0);float fh=float(textureSize(uF,0).y),fn=float(textureSize(uF,0).x);
+    // smooth the folded average (Gaussian over ~±4 phase texels and ±2 rows): a jumpy map would turn the tiny
+    // sub-pixel offsets of copied phases into colour mismatches
+    for(int j=-2;j<=2;j++)for(int i=-4;i<=4;i++){float w=exp(-float(i*i)/8.-float(j*j)/2.);
+      f+=w*texture(uF,vec2(u+float(i)/fn,(gl_FragCoord.y+float(j))/fh));}
+    vec3 avg=f.a>.05?f.rgb/f.a:vec3(.5);float n=smoothstep(.12,.7,dot(col,vec3(.3,.5,.2)));
+    float l=dot(avg,vec3(.3,.5,.2));avg=clamp(avg*pow(.6/max(l,.04),.75),0.,1.); // even out brightness, keep hue
+    vec3 chroma=col-vec3(dot(col,vec3(.3,.5,.2)));
+    col=clamp(mix(avg*.12,mix(avg,vec3(1),.5),n)+.28*chroma,0.,1.);} // plus some of the noise's own hue for detail // dark-to-light version of the scene colour: never clips, so detail survives // scene colour, with the noise's brightness riding on top for fine detail
+  if(uLines>0.){float L=0.;ivec2 R=textureSize(uX,0);vec2 P=gl_FragCoord.xy;
+    // join each exact point to the next one along its edge (same copy index, same edge): a polyline / vector path,
+    // drawn as a constant-width stroke by true distance to its segments
+    for(int j=-2;j<=2;j++){int y=p.y+j;if(y<0||y>=R.y)continue;
+      for(int i=-4;i<=3;i++){int x=p.x+i;if(x<0||x>=R.x)continue;vec4 a=texelFetch(uX,ivec2(x,y),0);if(a.z<1.)continue;
+        bool col=a.z>40.;vec2 A=a.xy,B=A;float best=1e9;
+        for(int dy=-2;dy<=2;dy++)for(int dx=-3;dx<=3;dx++){
+          if(col?(dx<1):(dy<1))continue; // next sample: next row (or the one after) for steep edges, next column for shallow
+          ivec2 q=ivec2(x+dx,y+dy);if(q.x<0||q.y<0||q.x>=R.x||q.y>=R.y)continue;vec4 b=texelFetch(uX,q,0);
+          if(abs(b.z-a.z)>.1||abs(b.w-a.w)>2.6*float(col?1:dy))continue;float dd=col?b.x-A.x:abs(b.x-A.x)+float(dy-1)*4.;
+          if(dd>0.&&dd<best||(!col&&dd<best)){best=dd;B=b.xy;}}
+        vec2 ab=B-A;float h=clamp(dot(P-A,ab)/max(dot(ab,ab),1e-6),0.,1.),d=length(P-A-ab*h);
+        float k=a.z-(col?66.:20.); // copy index: 0 = the edge as eye B sees it, -1 = as eye A sees it
+        float st=k>-.5?k:-1.-k;    // steps beyond those two: 0 for both of them
+        float fade=st<.5?1.:mix(uFade1,uFade2,smoothstep(1.,2.,st));
+        L=max(L,fade*(1.-smoothstep(uLW-.6,uLW+.6,d)));}}
+    col=mix(col,vec3(.03,.02,.07),L*uLines);} // over full-strength pattern
+  o=vec4(col,1);}`;
+
+// Pass 5: present. Modes: 0 stereogram, 1 depth peek, 2 solver check, 3 encoded intended separation (test harness).
+const FS_SHOW=HEAD+`
+uniform sampler2D uC,uCB,uDep,uVis,uS;uniform float uWA;uniform int uMode,uGuides,uCurve;uniform float uDotSep,uSMin,uSMax;uniform vec2 uRes;uniform float uH2,uC2,uSg,uSFar,uSRange,uK,uGR,uRng,uKd,uKn,uFarP,uNearP;
+float nearF(float T){ // 1 = strongest depth, 0 = far plane
+  if(uCurve==0)return 2./max(T,1e-3); // true shapes: exactly 1/distance, so flat surfaces stay flat all the way in
+  return uKd/(max(T,uKn)-uKn+uKd);} // stretched: more depth far away, but surfaces bend
+float smin2(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sepAt(float T){return uH2-uSg*smin2(uRng*nearF(T)-uFarP,uNearP,.04*uH2);}
+// the two solutions (different strips and seeds) crossfaded; both encode the same depth, so the blend does too.
+// they are unrelated noise, so contrast is scaled back up to match a single one.
+vec3 cAt(ivec2 q){vec3 a=texelFetch(uC,q,0).rgb;if(uWA>.999)return a;vec3 b=texelFetch(uCB,q,0).rgb;float wa=uWA,wb=1.-uWA;
+  return clamp(.5+(wa*a+wb*b-.5)/sqrt(wa*wa+wb*wb),0.,1.);}
+vec3 ramp(float k){return mix(mix(vec3(.08,.05,.3),vec3(.95,.3,.6),smoothstep(0.,.6,k)),vec3(1,.95,.6),smoothstep(.6,1.,k));}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec2 fc=gl_FragCoord.xy;
+  vec2 dep=texelFetch(uDep,p,0).rg;float sT=sepAt(dep.g);
+  if(uMode==3){float s=sT*16.;o=vec4(mod(floor(s),256.)/255.,floor(s/256.)/255.,0,1);return;}
+  if(uMode==1){float pop=uSg*(uH2-sT);o=vec4(ramp(clamp((pop+uFarP)/max(uNearP+uFarP,1.),0.,1.)),1);return;}
+  if(uMode==4){o=vec4(texelFetch(uS,p,0).rgb,1);return;} // the ordinary shaded 3D render that feeds the pattern
+  vec3 c=cAt(p);
+  if(uMode==2){ // independent decode: which shift makes (x-s, x) match best? compare with the separation we intended
+    float xa=fc.x-sT;
+    if(xa<3.||fc.x>uRes.x-5.){o=vec4(.2,.2,.2,1);return;}
+    if(texelFetch(uVis,p,0).r<.5){o=vec4(.15,.3,.9,1);return;} // one eye only
+    float best=1e9,bs=0.;
+    for(float s=uSMin-3.;s<=uSMax+3.;s+=1.){float e=0.;int l=int(fc.x-s);
+      for(int i=-3;i<=3;i++){int a=clamp(l+i,0,int(uRes.x)-1),b=clamp(int(fc.x)+i,0,int(uRes.x)-1);
+        vec3 d=cAt(ivec2(a,p.y))-cAt(ivec2(b,p.y));e+=dot(abs(d),vec3(1));}
+      if(e<best){best=e;bs=s;}}
+    o=abs(bs-sT)<1.5?vec4(.1,.7,.2,1):vec4(.95,.15,.2,1);return;}
+  if(uGuides>0){float gy=uGuides==2?uRes.y*.5:uRes.y-uGR*4.5;for(int k=0;k<2;k++){float gx=uRes.x*.5+(k==0?-.5:.5)*uDotSep;float d=distance(fc,vec2(gx,gy));
+    if(d<uGR+2.)c=vec3(0);if(d<uGR)c=vec3(1);}}
+  o=vec4(c,1);}`;
+
+function prog(fs,vs=VS){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));gl.attachShader(p,sh)}gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+  const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name)}return{p,u}}
+let PD,PL_,PJ,PC,PV,PF,PFl,PRf,PCp,PSc,PVi,vao;
+function tex(w,h,ifmt,fmt,type,filter,data=null,wrap=gl.CLAMP_TO_EDGE){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,ifmt,w,h,0,fmt,type,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);return t}
+function fbo(t){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return f}
+const NS=48;let LAY=[],tJ2=[],LS=[],tFlag,fFlag,rbX,tV,fV;
+let W,H,PR,F,PL,sFar,sRange,tE,fE,tS,tF,fF,tX,fX,tL,fL,tDep,fDep,tJ=[],fJ=[],tC,fC,tPat,patW,patH=256,tMap,nJumps=0;
+const killFB=()=>{for(const t of[tDep,tPat,tS,tF,tL,tX,tFlag])if(t)gl.deleteTexture(t);for(const f of[fDep,fF,fL,fX,fFlag])if(f)gl.deleteFramebuffer(f)};
+function resize(){
+  PR=Math.min(devicePixelRatio||1,2,2400/innerWidth);W=Math.round(innerWidth*PR);H=Math.round(innerHeight*PR);
+  cvs.width=W;cvs.height=H;F=H;PL=W/(2*F);
+  sFar=Math.round(Math.min(180,innerWidth/6.5)*PR);
+  killFB();
+  tDep=tex(W,H,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST);fDep=fbo(tDep);
+  tS=tex(W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.NEAREST);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,tS,0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+  tF=tex(sFar,H,gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT,gl.LINEAR,null,gl.REPEAT);fF=fbo(tF);
+  // two independent solutions (layers), each: ping-pong state (main + blend partner), folded tint, colour
+  for(const Ly of LAY){for(const t of[...Ly.tJ,...Ly.tJ2,Ly.tF,Ly.tC])if(t)gl.deleteTexture(t);for(const f of[...Ly.fJ,Ly.fF,Ly.fC])if(f)gl.deleteFramebuffer(f)}
+  LAY=[0,1].map(()=>{const T=()=>tex(W,H,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST),tJ_=[T(),T()],tJ2_=[T(),T()];
+    const fJ_=[0,1].map(i=>{const f=fbo(tJ_[i]);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,tJ2_[i],0);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);return f});
+    const tF_=tex(sFar,H,gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT,gl.LINEAR,null,gl.REPEAT),fF_=fbo(tF_),tC_=tex(W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.NEAREST),fC_=fbo(tC_);
+    return{tJ:tJ_,tJ2:tJ2_,fJ:fJ_,tF:tF_,fF:fF_,tC:tC_,fC:fC_}});
+  tJ=LAY[0].tJ;tJ2=LAY[0].tJ2;fJ=LAY[0].fJ;tC=LAY[0].tC;fC=LAY[0].fC;
+  tX=tex(W,H,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST);fX=fbo(tX);
+  if(rbX)gl.deleteRenderbuffer(rbX);rbX=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,rbX);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,W,H);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rbX);
+  tFlag=tex(W,H,gl.RG8,gl.RG,gl.UNSIGNED_BYTE,gl.NEAREST);fFlag=fbo(tFlag);
+  if(tV){gl.deleteTexture(tV);gl.deleteFramebuffer(fV)}tV=tex(W,H,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST);fV=fbo(tV);
+  // per direction (rows, columns): exact samples (NS slots per line) and 4+4 MRT textures of copies (16 each way)
+  for(const L of LS){for(const t of[L.tRef,...L.tL,...L.tR])gl.deleteTexture(t);for(const f of[L.fRef,L.fL,L.fR])gl.deleteFramebuffer(f)}
+  LS=[H,W].map(n=>{const mk=()=>tex(NS,n,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST);const tRef=mk(),fRef=fbo(tRef);
+    const mrt=()=>{const ts=[0,1,2,3].map(mk),f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+      ts.forEach((t,i)=>gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,t,0));
+      gl.drawBuffers([0,1,2,3].map(i=>gl.COLOR_ATTACHMENT0+i));return[ts,f]};
+    const[tL_,fL_]=mrt(),[tR_,fR_]=mrt();return{tRef,fRef,tL:tL_,fL:fL_,tR:tR_,fR:fR_}});
+  tL=tex(sFar,H,gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT,gl.NEAREST);fL=fbo(tL);gl.bindTexture(gl.TEXTURE_2D,tL);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+  buildPat();
+}
+// ---------- palettes ----------
+const PALS=[
+ {n:'Confetti',f:r=>hsl(r()*360,.85,r()<.15?.12:.55)},
+ {n:'Ocean',f:r=>hsl(170+r()*60,.7,.2+r()*.5)},
+ {n:'Ember',f:r=>hsl(r()*50-10,.9,.15+r()*.5)},
+ {n:'Mono',f:r=>{const v=r()*255|0;return[v,v,v]}},
+ {n:'Candy',f:r=>hsl([330,50,190,270][r()*4|0],.8,.55+r()*.25)}];
+function hsl(h,s,l){h=((h%360)+360)%360/360;const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q;const c=t=>{t=(t+1)%1;return 255*(t<1/6?p+(q-p)*6*t:t<.5?q:t<2/3?p+(q-p)*(2/3-t)*6:p)|0};return[c(h+1/3),c(h),c(h-1/3)]}
+function rng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return(s>>>0)/4294967296}}
+// Palette: 256 colours drawn from the chosen palette; the shader picks among them by hashed cell.
+function buildPat(){
+  if(tPat)gl.deleteTexture(tPat);const r=rng(777),f=PALS[S.pal].f,d=new Uint8Array(256*4);
+  for(let i=0;i<256;i++){const c=f(r);d.set([c[0],c[1],c[2],255],i*4)}
+  tPat=tex(256,1,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.NEAREST,d);
+}
+function uploadMap(){if(tMap)gl.deleteTexture(tMap);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  tMap=tex(mW,mH,gl.R8,gl.RED,gl.UNSIGNED_BYTE,gl.NEAREST,Uint8Array.from(map,h=>Math.min(255,Math.round(h*16))))} // heights stored as h*16
+
+// ================= render =================
+const orbBuf=new Float32Array(128);
+function render(t){
+  const MINSEP=Math.max(6,Math.round(8*PR)); // keep the smallest separation a few pixels above zero so chains always end
+  const dX=Math.cos(P.a),dY=Math.sin(P.a);
+  // eye geometry: separation(T) = H2 - sg*C/T with T >= K, so it spans [sFar-range, sFar]
+  const Fp=(W/2)/Math.tan(S.fov*Math.PI/360); // focal length from the horizontal field of view
+  K_DEPTH=Math.max(.08,Math.min(.6,.92*PLAYER_R*Fp/(W/2+sFar/2))); // near plane (half-width K*(W/2+h)/Fp) stays inside the clearance
+  // depth is measured as "pop" toward you from the plane where the guide dots fuse (separation dotSep):
+  //   pop = min(scale*nearness - far, near);  separation = dotSep - sg*pop
+  // far limit: where the farthest things (sky) sit behind the dots; near limit: how far in front anything may come;
+  // scale: how much depth difference distance makes. Each control leaves the other two alone.
+  const sg=S.cross?-1:1,dotSep=sFar,H2=dotSep,RNG=sFar*S.depth;
+  let farP=sFar*S.far,nearP=sFar*S.near;
+  if(sg>0)nearP=Math.min(nearP,dotSep-MINSEP);else farP=Math.min(farP,dotSep-MINSEP); // smallest separation stays above zero
+  const sMinAll=sg>0?dotSep-nearP:dotSep-farP,sMaxAll=sg>0?dotSep+farP:dotSep+nearP;sRange=sMaxAll-sMinAll;
+  const popSky=Math.min(RNG*(S.curve===0?2/1e4:S.reach/(1e4-K_DEPTH+S.reach))-farP,nearP),S0px=dotSep-sg*popSky,
+    C0=W/2-sFar*.45-(S.pan?((P.a*Fp)%S0px+S0px)%S0px:0),C=Math.max(1,sRange)*K_DEPTH,E=C/(2*Fp);
+  gl.bindVertexArray(vao);gl.viewport(0,0,W,H);
+  // 1 depth from both eyes
+  orbs.forEach((o,i)=>orbBuf.set([o.x,o.y,.55+.09*Math.sin(t*2.2+o.ph),.19+.025*Math.sin(t*5+o.ph)],i*4));
+  planets.forEach((q,i)=>orbBuf.set([q.x,q.y,q.z,q.r],(orbs.length+i)*4));
+  const cp=Math.cos(P.pitch),spch=Math.sin(P.pitch);
+  const geo=(pr,unit)=>{const u=pr.u;gl.useProgram(pr.p); // scene + eye uniforms shared by every pass that traces rays
+    gl.uniform2f(u.uRes,W,H);gl.uniform2f(u.uPos,P.x,P.y);gl.uniform2f(u.uRight,-dY,dX);gl.uniform1f(u.uEyeZ,EYE_Z);
+    gl.uniform3f(u.uF3,cp*dX,cp*dY,spch);gl.uniform3f(u.uU3,-spch*dX,-spch*dY,cp);
+    gl.uniform1f(u.uFp,Fp);gl.uniform1f(u.uTime,t);gl.uniform1f(u.uK,K_DEPTH);gl.uniform1f(u.uH,H2/2);gl.uniform1f(u.uE,E);gl.uniform1i(u.uSg,sg);
+    gl.uniform1f(u.uH2,H2);gl.uniform1f(u.uC2,C);gl.uniform1f(u.uRng,RNG);gl.uniform1f(u.uFarP,farP);gl.uniform1f(u.uNearP,nearP);gl.uniform1f(u.uKd,S.reach);gl.uniform1i(u.uCurve,S.curve);gl.uniform1f(u.uKn,K_DEPTH);
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tMap);gl.uniform1i(u.uMap,unit);gl.uniform2i(u.uMS,mW,mH);
+    gl.uniform4fv(u.uOrb,orbBuf);gl.uniform1i(u.uNOrb,Math.min(32,orbs.length+planets.length));gl.uniform1i(u.uNCollect,orbs.length);};
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fDep);geo(PD,0);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  // 1b hidden-surface mask under the depth curve
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fV);gl.useProgram(PVi.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tDep);gl.uniform1i(PVi.u.uDep,0);
+  gl.uniform1f(PVi.u.uH2,H2);gl.uniform1f(PVi.u.uSg,sg);gl.uniform1f(PVi.u.uRng,RNG);gl.uniform1f(PVi.u.uFarP,farP);gl.uniform1f(PVi.u.uNearP,nearP);gl.uniform1f(PVi.u.uKd,S.reach);gl.uniform1i(PVi.u.uCurve,S.curve);gl.uniform1f(PVi.u.uKn,K_DEPTH);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  // analytic line art: candidates -> exact samples -> exact copy chains -> scatter
+  if(S.lines){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fFlag);gl.useProgram(PFl.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tDep);gl.uniform1i(PFl.u.uDep,0);gl.uniform1f(PFl.u.uFp,Fp);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fX);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    for(const d of(S.lines===2?[0]:[0,1])){const L=LS[d],n=d===0?H:W;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,L.fRef);gl.viewport(0,0,NS,n);geo(PRf,1);
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tFlag);gl.uniform1i(PRf.u.uFlag,0);gl.uniform1i(PRf.u.uDir,d);gl.drawArrays(gl.TRIANGLES,0,3);
+      for(const side of[-1,1]){gl.bindFramebuffer(gl.FRAMEBUFFER,side<0?L.fL:L.fR);geo(PCp,1);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,L.tRef);gl.uniform1i(PCp.u.uRef,0);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tV);gl.uniform1i(PCp.u.uVis,2);gl.uniform1f(PCp.u.uSide,side);gl.drawArrays(gl.TRIANGLES,0,3);}
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fX);gl.viewport(0,0,W,H);gl.useProgram(PSc.p);
+      const tx=[L.tRef,...L.tL,...L.tR],nm=['uRef','uL0','uL1','uL2','uL3','uR0','uR1','uR2','uR3'];
+      tx.forEach((tt,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tt);gl.uniform1i(PSc.u[nm[i]],i)});
+      gl.uniform1i(PSc.u.uNS,NS);gl.uniform1f(PSc.u.uTag,d===0?20:66);gl.uniform2f(PSc.u.uRes,W,H);
+      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.drawArraysInstanced(gl.POINTS,0,NS*n,33);gl.disable(gl.DEPTH_TEST);}
+    gl.viewport(0,0,W,H);}
+  // two complete solutions whose strips sit half a repeat apart as you turn, each with its own noise seed; each one's
+  // weight is zero exactly when its strip hops back a repeat, so the hop is never seen
+  nJumps=Math.ceil(Math.log2(W/sMinAll+1))+4;
+  const two=S.pan,phA=two?(((P.a*Fp)%S0px+S0px)%S0px)/S0px:0,base=W/2-sFar*.45;
+  LAY[0].C0=base-phA*S0px;LAY[0].seed=1;LAY[1].C0=base-((phA+.5)%1)*S0px;LAY[1].seed=7777;
+  const wA=two?1-Math.abs(2*phA-1):1; // triangle: changes at a constant rate all the way round, never pauses
+  for(const Ly of two?LAY:[LAY[0]]){
+  // 2+3, in rounds: links (occlusion-aware), then pointer doubling (longest chain ~ W / smallest separation hops).
+  // Later rounds refill one-eye stretches by blending between neighbours from the previous round's solution.
+  let src=0;
+  for(let round=0;round<ROUNDS;round++){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,Ly.fJ[1-src]);gl.useProgram(PL_.p);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tDep);gl.uniform1i(PL_.u.uDep,0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ[src]);gl.uniform1i(PL_.u.uPrev,1);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tV);gl.uniform1i(PL_.u.uVis,2);
+    gl.uniform1f(PL_.u.uH2,H2);gl.uniform1f(PL_.u.uC2,C);gl.uniform1f(PL_.u.uRng,RNG);gl.uniform1f(PL_.u.uFarP,farP);gl.uniform1f(PL_.u.uNearP,nearP);gl.uniform1f(PL_.u.uKd,S.reach);gl.uniform1i(PL_.u.uCurve,S.curve);gl.uniform1f(PL_.u.uKn,K_DEPTH);gl.uniform1f(PL_.u.uSg,sg);gl.uniform1f(PL_.u.uSFar,sFar);
+    gl.uniform1i(PL_.u.uRefine,round>0?1:0);gl.uniform1f(PL_.u.uC0,Ly.C0);gl.uniform2f(PL_.u.uRes,W,H);
+    gl.drawArrays(gl.TRIANGLES,0,3);src=1-src;
+    gl.useProgram(PJ.p);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(PJ.u.uSrc,0);
+    gl.uniform1i(PJ.u.uSrc2,1);
+    for(let k=0;k<nJumps;k++){gl.bindFramebuffer(gl.FRAMEBUFFER,Ly.fJ[1-src]);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ2[src]);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ[src]);gl.uniform1i(PJ.u.uLast,k===nJumps-1?1:0);gl.drawArrays(gl.TRIANGLES,0,3);src=1-src}}
+  // scene colours folded into the strip (additive: rgb sum, alpha = count)
+  if(S.fold){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,Ly.fF);gl.viewport(0,0,sFar,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(PF.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tS);gl.uniform1i(PF.u.uS,0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ[src]);gl.uniform1i(PF.u.uU,1);gl.uniform1i(PF.u.uW,W);gl.uniform1f(PF.u.uH,H);
+    gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.POINTS,0,W*H);gl.disable(gl.BLEND);gl.viewport(0,0,W,H);}
+  // 4 colour
+  gl.bindFramebuffer(gl.FRAMEBUFFER,Ly.fC);gl.useProgram(PC.p);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ[src]);gl.uniform1i(PC.u.uU,0);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,Ly.tJ2[src]);gl.uniform1i(PC.u.uU2,5);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tPat);gl.uniform1i(PC.u.uPal,1);
+  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tL);gl.uniform1i(PC.u.uL,2);gl.uniform1i(PC.u.uN,sFar);gl.uniform1f(PC.u.uLines,S.lines?.85:0);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,Ly.tF);gl.uniform1i(PC.u.uF,3);gl.uniform1f(PC.u.uFold,S.fold?1:0);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,tX);gl.uniform1i(PC.u.uX,4);{const f=FADES[S.fade];gl.uniform1f(PC.u.uFade1,f[1]);gl.uniform1f(PC.u.uFade2,f[2]);}gl.uniform1f(PC.u.uLW,.8*PR); // half-width in device px
+  const dp=Math.max(1,S.dot*PR);gl.uniform1f(PC.u.uDp,dp);gl.uniform1i(PC.u.uCW,Math.max(6,Math.round(sFar/dp)));
+  {gl.uniform1f(PC.u.uPan,0);gl.uniform1f(PC.u.uPanY,S.pan?P.pitch*Fp:0); /* turning moves the strip itself; looking up/down slides rows */
+   const px=P.a*Fp;gl.uniform1f(PC.u.uPanX,S.pan?px-Math.floor(px/65536)*65536:0);} // same turn, in pixels, for the free noise
+  gl.uniform1f(PC.u.uW,S.motion===0?noiseW%4096:0); // turning moves the view ~Fp px per radian
+  gl.uniform1ui(PC.u.uSeed,S.motion===2?(Math.random()*4294967295)>>>0:Ly.seed);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  // 4 show
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(PV.p);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,LAY[0].tC);gl.uniform1i(PV.u.uC,0);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,LAY[1].tC);gl.uniform1i(PV.u.uCB,4);gl.uniform1f(PV.u.uWA,wA);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tDep);gl.uniform1i(PV.u.uDep,1);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tV);gl.uniform1i(PV.u.uVis,2);
+  gl.uniform1i(PV.u.uMode,S.mode);gl.uniform1i(PV.u.uGuides,state!=='menu'?(S.guides===true?1:S.guides===false?0:S.guides):0);gl.uniform2f(PV.u.uRes,W,H);
+  gl.uniform1f(PV.u.uH2,H2);gl.uniform1f(PV.u.uC2,C);gl.uniform1f(PV.u.uRng,RNG);gl.uniform1f(PV.u.uFarP,farP);gl.uniform1f(PV.u.uNearP,nearP);gl.uniform1f(PV.u.uDotSep,dotSep);gl.uniform1f(PV.u.uSMin,sMinAll);gl.uniform1f(PV.u.uSMax,sMaxAll);gl.uniform1f(PV.u.uKd,S.reach);gl.uniform1i(PV.u.uCurve,S.curve);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,tS);gl.uniform1i(PV.u.uS,3);gl.uniform1f(PV.u.uKn,K_DEPTH);gl.uniform1f(PV.u.uSg,sg);gl.uniform1f(PV.u.uK,K_DEPTH);
+  gl.uniform1f(PV.u.uSFar,sFar);gl.uniform1f(PV.u.uSRange,sRange);gl.uniform1f(PV.u.uGR,7*PR);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+
+// ================= world =================
+let noiseW=0;const EVOLVE_RATE=1.6; // noise colour steps per unit walked
+const EYE_Z=.6;
+let map,mW,mH,P,orbs=[],planets=[],level=1,tStart=0,tNow=0,state='menu',dist=null,lastCell=-1,total=0;
+// An open plaza: a ring of tall pillars round a central square, a stepped pyramid, towers, low garden walls and
+// scattered blocks, under open sky with a few huge ringed planets hanging far away. Heights are in wall-units.
+function genPlaza(){
+  mW=mH=40;map=new Float32Array(mW*mH);const R=Math.random,cx=20,cy=20;
+  const set=(x,y,h)=>{if(x>=0&&y>=0&&x<mW&&y<mH)map[y*mW+x]=Math.max(map[y*mW+x],h)};
+  const box=(x0,y0,w,d,h)=>{for(let y=y0;y<y0+d;y++)for(let x=x0;x<x0+w;x++)set(x,y,h)};
+  for(let i=0;i<mW;i++){set(i,0,3.5);set(i,mH-1,3.5);set(0,i,3.5);set(mW-1,i,3.5)}
+  for(let k=-6;k<=6;k+=3){set(cx+k,cy-6,3);set(cx+k,cy+6,3);set(cx-6,cy+k,3);set(cx+6,cy+k,3)} // colonnade
+  box(cx-1,cy-1,2,2,.75); // plinth in the middle
+  const px=8+(R()*4|0),py=8+(R()*4|0);for(let st=0;st<4;st++)box(px-3+st,py-3+st,7-2*st,7-2*st,.5*(st+1)); // stepped pyramid
+  for(let i=0;i<5;i++){const w=1+(R()*2|0),x=26+(R()*9|0),y=6+(R()*9|0);box(x,y,w,w,2+R()*3)} // tower cluster
+  for(let i=0;i<4;i++){const x=6+(R()*24|0),y=27+(R()*6|0),w=3+(R()*3|0); // low garden walls (outlines)
+    for(let k=0;k<w;k++){set(x+k,y,.35);set(x+k,y+3,.35)}for(let k=0;k<=3;k++){set(x,y+k,.35);set(x+w-1,y+k,.35)}}
+  for(let i=0;i<14;i++){const x=3+(R()*34|0),y=3+(R()*34|0);if(Math.abs(x-cx)<8&&Math.abs(y-cy)<8)continue;set(x,y,.5+R()*1.5)}
+  for(let y=cy+2;y<=cy+5;y++)for(let x=cx-1;x<=cx+1;x++)map[y*mW+x]=0; // keep the start clear
+  planets=[0,1,2].map(i=>{const a=i*2.1+R()*.8,d=55+R()*25;return{x:cx+Math.cos(a)*d,y:cy+Math.sin(a)*d,z:12+R()*12,r:5+R()*5}});
+  uploadMap();
+}
+const wall=(x,y)=>x<0||y<0||x>=mW||y>=mH||map[(y|0)*mW+(x|0)]>0;
+function bfs(sx,sy){const d=new Int16Array(mW*mH).fill(-1),q=[sy*mW+sx];d[q[0]]=0;
+  for(let h=0;h<q.length;h++){const c=q[h];for(const o of[1,-1,mW,-mW]){const n=c+o;if(map[n]===0&&d[n]<0){d[n]=d[c]+1;q.push(n)}}}return d}
+function startLevel(){
+  genPlaza();P={x:20.5,y:24.5,a:-Math.PI/2,pitch:0};
+  const d=bfs(20,24),cells=[];for(let i=0;i<d.length;i++)if(d[i]>3)cells.push(i);
+  cells.sort(()=>Math.random()-.5);
+  const nOrb=Math.min(24,6+level*2);orbs=[];
+  for(const c of cells.slice(0,nOrb))orbs.push({x:c%mW+.5,y:(c/mW|0)+.5,ph:Math.random()*6});
+  total=orbs.length;lastCell=-1;tStart=performance.now()/1000;state='play';updHud();
+}
+
+// ================= audio =================
+let AC,nextPing=0;
+function audio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){AC=null}}
+function blip(f,dur,pan=0,vol=.15,type='sine'){if(!AC||S.mute)return;const o=AC.createOscillator(),g=AC.createGain(),p=AC.createStereoPanner();o.type=type;o.frequency.value=f;p.pan.value=Math.max(-1,Math.min(1,pan));
+  const n=AC.currentTime;g.gain.setValueAtTime(vol,n);g.gain.exponentialRampToValueAtTime(.001,n+dur);o.connect(g).connect(p).connect(AC.destination);o.start();o.stop(n+dur)}
+const panTo=o=>{let a=Math.atan2(o.y-P.y,o.x-P.x)-P.a;a=Math.atan2(Math.sin(a),Math.cos(a));return Math.sin(a)};
+
+// ================= input =================
+const K={};let locked=false,touchMove=null,touchTurn=null,isTouch=false;
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();K[k]=1;
+  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();
+  if(k==='escape'){if(state==='pause'&&performance.now()-pausedAt>300)resume();else if(state==='play'&&!locked)pause()}});
+addEventListener('keyup',e=>{K[e.key.toLowerCase()]=0});
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===cvs;if(!locked&&state==='play'&&!isTouch)pause()});
+addEventListener('mousemove',e=>{if(locked&&state==='play'){P.a+=e.movementX*.0025;P.pitch=Math.max(-1.2,Math.min(1.2,P.pitch-e.movementY*.0025))}});
+cvs.addEventListener('click',()=>{if(state==='play'&&!locked&&!isTouch)lock()});
+function lock(){try{const r=cvs.requestPointerLock();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+cvs.addEventListener('touchstart',e=>{isTouch=true;for(const t of e.changedTouches){if(t.clientX<innerWidth/2&&!touchMove)touchMove={id:t.identifier,x0:t.clientX,y0:t.clientY,x:t.clientX,y:t.clientY};else if(!touchTurn)touchTurn={id:t.identifier,x:t.clientX,y:t.clientY}}e.preventDefault()},{passive:false});
+cvs.addEventListener('touchmove',e=>{for(const t of e.changedTouches){if(touchMove&&t.identifier===touchMove.id){touchMove.x=t.clientX;touchMove.y=t.clientY}else if(touchTurn&&t.identifier===touchTurn.id){if(state==='play'){P.a+=(t.clientX-touchTurn.x)*.006;P.pitch=Math.max(-1.2,Math.min(1.2,P.pitch-(t.clientY-touchTurn.y)*.006))}touchTurn.x=t.clientX;touchTurn.y=t.clientY}}e.preventDefault()},{passive:false});
+cvs.addEventListener('touchend',e=>{for(const t of e.changedTouches){if(touchMove&&t.identifier===touchMove.id)touchMove=null;if(touchTurn&&t.identifier===touchTurn.id)touchTurn=null}});
+
+// ================= update =================
+function tryMove(o,nx,ny,rad){if(!wall(nx+Math.sign(nx-o.x)*rad,o.y-rad*.9)&&!wall(nx+Math.sign(nx-o.x)*rad,o.y+rad*.9))o.x=nx;if(!wall(o.x-rad*.9,ny+Math.sign(ny-o.y)*rad)&&!wall(o.x+rad*.9,ny+Math.sign(ny-o.y)*rad))o.y=ny}
+function update(dt,t){
+  let f=0,s=0;
+  if(K.w||K.arrowup)f+=1;if(K.s||K.arrowdown)f-=1;if(K.a)s-=1;if(K.d)s+=1;
+  if(K.arrowleft||K.q)P.a-=2.4*dt;if(K.arrowright||K.e)P.a+=2.4*dt;
+  if(touchMove){const dx=(touchMove.x-touchMove.x0)/60,dy=(touchMove.y-touchMove.y0)/60;f-=Math.max(-1,Math.min(1,dy));s+=Math.max(-1,Math.min(1,dx))}
+  const len=Math.hypot(f,s);if(len>1){f/=len;s/=len}
+  const sp=(K.shift?3.4:2.2)*dt,c=Math.cos(P.a),n=Math.sin(P.a);
+  {const x0=P.x,y0=P.y;tryMove(P,P.x+(c*f-n*s)*sp,P.y+(n*f+c*s)*sp,PLAYER_R);noiseW+=Math.hypot(P.x-x0,P.y-y0)*EVOLVE_RATE;}
+  const cell=(P.y|0)*mW+(P.x|0);if(cell!==lastCell){dist=bfs(P.x|0,P.y|0);lastCell=cell}
+  for(let i=orbs.length-1;i>=0;i--){const o=orbs[i];if(Math.hypot(o.x-P.x,o.y-P.y)<.5){orbs.splice(i,1);blip(660,.12,0,.2);setTimeout(()=>blip(990,.25,0,.2),90);flash('#4ff0c4');updHud();
+    if(!orbs.length){win();return}}}
+  if(t>nextPing&&orbs.length){let best=null,bd=1e9;for(const o of orbs){const d=dist[(o.y|0)*mW+(o.x|0)];if(d>=0&&d<bd){bd=d;best=o}}
+    if(best){blip(Math.max(380,1100-bd*35),.09,panTo(best),.08,'triangle');nextPing=t+.35+bd*.09}}
+  tNow=t-tStart;
+}
+function flash(c){const f=$('flash');f.style.background=c;f.style.transition='none';f.style.opacity=.35;requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.transition='opacity .5s';f.style.opacity=0}))}
+let tt;function toast(m){const e=$('toast');e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,1600)}
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function updHud(){$('hLvl').textContent=level;$('hOrb').textContent=(total-orbs.length)+'/'+total}
+
+// ================= screens =================
+const HOW=`<details class="how"><summary>How to see it</summary>
+<p>Sit back so your face is about arm's length from the screen. Look <strong>through</strong> the screen as if staring at something far behind it, until the two white dots at the top become <strong>three</strong>. Hold that, and the plaza opens up in depth. The first time can take a minute; once you lock in, you can move and it stays.</p>
+<p>Prefer crossing your eyes? Switch <strong>Eyes</strong> to cross-eyed in the options. Stuck? Set <strong>Show</strong> to the depth map for a peek, or lower the depth strength.</p></details>`;
+const CTRL=`<div class="keys"><kbd>W A S D</kbd><span>move (Shift to run)</span><kbd>Mouse</kbd><span>look around and up or down (click the screen to capture it)</span><kbd>Touch</kbd><span>left thumb moves, right thumb looks</span><kbd>Esc</kbd><span>pause and options</span></div>`;
+// Options: every setting lives here, applied live so you can watch the effect behind the panel
+const OPTS=[
+ {h:'Viewing'},
+ {k:'mode',l:'Show',o:['Magic eye','3D scene','Depth','Solver'],v:[0,4,1,2],n:'Solver decodes the image live: green reads back as the right depth, blue is seen by one eye only, red is wrong.'},
+ {k:'cross',l:'Eyes',o:['Look through','Cross-eyed'],v:[false,true]},
+ {k:'fov',l:'Field of view',r:[60,120,5],f:v=>v+'°'},
+ {k:'depth',l:'Depth scale',r:[0,2,.02],f:v=>Math.round(v*100)+'%',n:'How much depth difference distance makes. Does not move the limits.'},
+ {k:'near',l:'Near limit',r:[0,1,.02],f:v=>Math.round(v*100)+'%',n:'How far in front of the dots anything may come. Anything nearer is flattened at this limit.'},
+ {k:'far',l:'Far limit',r:[0,1,.02],f:v=>Math.round(v*100)+'%',n:'How far behind the dots the farthest things (the sky) sit. Everything shifts with it; the scale stays the same.'},
+ {k:'curve',l:'Depth curve',o:['True shapes','Stretched'],n:'True shapes keeps flat surfaces flat. Stretched puts more depth on distant things, but surfaces bend.'},
+ {k:'reach',l:'Reach (stretched)',r:[.5,8,.5],f:v=>v+' m',n:'Stretched curve only: distance where depth starts to fall off.'},
+ {k:'guides',l:'Guide dots',o:['Top','Centre','Off'],v:[1,2,0],n:'Centre puts the dots either side of the middle, so the fused third dot works as a crosshair.'},
+ {h:'Pattern'},
+ {k:'pal',l:'Colours',o:PALS.map(p=>p.n),after:()=>buildPat()},
+ {k:'fold',l:'Scene tint',o:['On','Off'],v:[true,false],n:'Tint the pattern with the average colour of the scene.'},
+ {k:'dot',l:'Blob size',r:[1.5,8,.5],f:v=>v+' px'},
+ {k:'motion',l:'Walking',o:['Evolves','Stays','Re-rolls'],n:'What the noise does as you walk: slowly evolves, stays put, or re-rolls every frame.'},
+ {k:'pan',l:'Look-around slide',o:['On','Off'],v:[true,false],n:'The noise slides with the view as you turn and look up or down.'},
+ {h:'Line art'},
+ {k:'lines',l:'Lines',o:['Off','All','No horizontal']},
+ {k:'fade',l:'Copies',o:['Full','Soft','Gentle','Harsh','Hidden'],n:'Repeated copies of each line. The two your eyes use always stay full strength.'},
+ {k:'mute',l:'Sound',o:['On','Off'],v:[false,true],n:'A ping guides you to the nearest orb: higher and faster means closer.'}];
+const optsHTML=()=>`<div class="opts">`+OPTS.map((d,i)=>{if(d.h)return`<h3>${d.h}</h3>`;const tip=d.n?` title="${d.n}"`:'';
+  if(d.r)return`<label class="opt"${tip} for="o${i}"><span class="ol">${d.l} <b id="ov${i}">${d.f(S[d.k])}</b></span><input id="o${i}" data-i="${i}" type="range" min="${d.r[0]}" max="${d.r[1]}" step="${d.r[2]}" value="${S[d.k]}"></label>`;
+  const cur=d.v?d.v.indexOf(S[d.k]):S[d.k];
+  return`<div class="opt"${tip}><span class="ol">${d.l}</span><div class="seg">${d.o.map((t,j)=>`<button data-i="${i}" data-j="${j}" class="${j===cur?'on':''}">${t}</button>`).join('')}</div></div>`}).join('')+`</div>`;
+function bindOpts(){const c=$('card');
+  c.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{const d=OPTS[b.dataset.i],j=+b.dataset.j;S[d.k]=d.v?d.v[j]:j;
+    b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));if(d.after)d.after();save()});
+  c.querySelectorAll('input[type=range]').forEach(r=>r.oninput=()=>{const d=OPTS[r.dataset.i];S[d.k]=+r.value;$('ov'+r.dataset.i).textContent=d.f(S[d.k]);save()});}
+function show(html,side=false){$('card').innerHTML=html;$('ov').classList.remove('hide');$('ov').classList.toggle('side',side);$('gear').hidden=true;const b=$('card').querySelector('button');if(b)b.focus()}
+function hide(){$('ov').classList.add('hide');$('gear').hidden=false}
+function go(fn){audio();if(AC&&AC.state==='suspended')AC.resume();hide();fn();if(!isTouch&&!DEBUG)lock()}
+function menu(){state='menu';show(`<h1>Magic Eye <span>Plaza</span></h1><p>A first-person world hidden inside a live stereogram, rendered entirely on your GPU. There's nothing to see, only to <strong>perceive</strong>. Collect every floating ringed orb.</p>${HOW}${CTRL}<div class="row"><button id="bS">Enter the plaza</button></div>`);
+  $('bS').onclick=()=>go(()=>{level=1;startLevel()})}
+let pausedAt=0;
+function resume(){go(()=>{state='play';tStart=performance.now()/1000-tNow});if(!isTouch&&!DEBUG)toast('Click to look around with the mouse')}
+function pause(){state='pause';pausedAt=performance.now();show(`<div class="phead"><div><h1>Paused</h1><span>Level ${level} · ${total-orbs.length}/${total} orbs</span></div><div class="row"><button id="bR">Resume · Esc</button><button class="alt" id="bQ">New plaza</button></div></div>${optsHTML()}<details class="how"><summary>Help</summary>${HOW.replace(/<\/?details[^>]*>|<summary>.*?<\/summary>/g,'')}${CTRL}</details>`,true);
+  bindOpts();$('bR').onclick=resume;$('bQ').onclick=()=>go(()=>{level=1;startLevel()})}
+function win(){state='win';if(document.exitPointerLock)document.exitPointerLock();blip(523,.2);setTimeout(()=>blip(659,.2),150);setTimeout(()=>blip(784,.4),300);
+  show(`<h1>Level ${level} <span>cleared</span></h1><div class="big">${fmt(tNow)}</div><p>All ${total} orbs found. The next plaza has more.</p><div class="row"><button id="bN">Next level</button></div>`);
+  $('bN').onclick=()=>go(()=>{level++;startLevel()})}
+
+// ================= boot =================
+if(!gl||!okExt){show(`<h1>Needs <span>WebGL 2</span></h1><p>This game renders its stereogram on the GPU and needs WebGL 2 with float render targets. Try a recent Chrome, Edge, Firefox or Safari.</p>`)}
+else{
+  try{PD=prog(FS_DEPTH);PL_=prog(FS_LINK);PJ=prog(FS_JUMP);PC=prog(FS_COLOR);PV=prog(FS_SHOW);PF=prog(FS_FOLD,VS_FOLD);PFl=prog(FS_FLAG);PRf=prog(FS_REFINE);PCp=prog(FS_COPIES);PSc=prog(FS_SCAT,VS_SCAT);PVi=prog(FS_VIS)}catch(e){show(`<h1>Shader <span>error</span></h1><p></p>`);$('card').querySelector('p').textContent=String(e.message||e);throw e}
+  vao=gl.createVertexArray();resize();addEventListener('resize',resize);
+  level=1;startLevel();state='menu';
+  let last=performance.now()/1000;
+  const loop=()=>{const t=performance.now()/1000,dt=Math.min(.05,t-last);last=t;
+    if(state==='play'){update(dt,t);$('hTime').textContent=fmt(tNow)}else if(state==='menu')P.a+=dt*.15;
+    render(t);requestAnimationFrame(loop)};
+  $('gear').onclick=()=>{if(state==='play'){if(document.exitPointerLock&&locked)document.exitPointerLock();pause()}};
+  menu();loop();
+  if(DEBUG)window.MEL={tJ2:()=>tJ2,fFlag:()=>fFlag,tX:()=>tX,fX:()=>fX,fJ:()=>fJ,tJ:()=>tJ,tL:()=>tL,S,gl,get W(){return W},get H(){return H},get sFar(){return sFar},get sRange(){return sRange},render,P:()=>P,orbs:()=>orbs,setState:s=>state=s};
+}
+}
+</script>
+</body>
+</html>
