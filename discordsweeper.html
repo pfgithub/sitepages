@@ -7,7 +7,7 @@ layout: default
 <div id="maincontent"></div>
 <p>Update history</p>
 <ul>
-  <li>2026-12-11: fix based on a discord update to message parsing</li>
+  <li>2026-12-11: fix based on a discord update to message parsing & default to 'wide' preset because the other ones are no longer perfect</li>
 </ul>
 
 <script>
@@ -177,7 +177,7 @@ layout: default
   let data = {
     allChoices: getChoices(),
     editingChoice: undefined,
-    selected: "emoji",
+    selected: "wide",
     map: { w: -1, h: -1, data: undefined },
   };
   let prevData = {
