@@ -5,6 +5,10 @@ layout: default
 
 <p>This page lets you create minesweeper games for discord using spoiler tags. I also have <a href="https://interpunct.info/invite">a bot</a> that can make these too (<code>ip!minesweeper</code>) that also includes <a href="https://interpunct.info/help/games">some other games</a>.</p>
 <div id="maincontent"></div>
+<p>Update history</p>
+<ul>
+  <li>2026-12-11: fix based on a discord update to message parsing</li>
+</ul>
 
 <script>
 {
@@ -107,7 +111,7 @@ layout: default
     return (
       (startchar ? startchar + "\n" : "") +
       arr.map(
-        (el) => "||" + el.map((e) => vals[Math.min(e, 9)]).join`||||` + "||"
+        (el) => "||" + el.map((e) => vals[Math.min(e, 9)]).join`||\u{200b}||` + "||"
       ).join`\n`
     );
   };
